@@ -7,10 +7,7 @@ from typing import Any
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 
-from .const import (
-    CONF_METER_TYPE,
-    DEFAULT_METER_TYPE,
-)
+from .const import CONF_METER_TYPE, DEFAULT_METER_TYPE
 from .models import FluviusRuntimeData
 
 

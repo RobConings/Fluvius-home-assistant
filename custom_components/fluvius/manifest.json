@@ -3,12 +3,12 @@
   "name": "Fluvius Energy",
   "codeowners": ["@sander110419"],
   "config_flow": true,
-  "dependencies": ["recorder"],
+  "dependencies": ["recorder", "websocket_api"],
   "documentation": "https://github.com/sander110419/Fluvius-home-assistant/blob/main/README.md",
   "integration_type": "hub",
   "iot_class": "cloud_polling",
   "issue_tracker": "https://github.com/sander110419/Fluvius-home-assistant/issues",
   "quality_scale": "bronze",
   "requirements": [],
-  "version": "1.4.0"
+  "version": "1.4.1"
 }

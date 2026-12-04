@@ -144,9 +144,7 @@ class AsyncFluviusHttpAuthenticator:
             policy,
             remember_me,
         )
-        code, _ = await self._follow_redirects_for_code(
-            confirm_url, state, redirect_uri
-        )
+        code, _ = await self._follow_redirects_for_code(confirm_url, state, redirect_uri)
         self._log("Exchanging authorization code for tokens...")
         token_response = await self._exchange_code_for_tokens(
             authority, client_id, redirect_uri, scopes, pkce.verifier, code
@@ -166,7 +164,9 @@ class AsyncFluviusHttpAuthenticator:
         }
         self._log("Refreshing access token at the B2C token endpoint...")
         async with self.session.post(
-            _require_https_host(token_url, AUTH_HOST), data=data, timeout=TIMEOUT,
+            _require_https_host(token_url, AUTH_HOST),
+            data=data,
+            timeout=TIMEOUT,
             allow_redirects=False,
         ) as resp:
             text = await resp.text()
@@ -174,8 +174,8 @@ class AsyncFluviusHttpAuthenticator:
         if status == 200:
             try:
                 return json.loads(text)
-            except json.JSONDecodeError as exc:
-                raise FluviusAuthError("Token endpoint returned invalid JSON") from exc
+            except json.JSONDecodeError:
+                raise FluviusAuthError("Token endpoint returned invalid JSON") from None
         if status == 400 and "invalid_grant" in text:
             raise FluviusInvalidRefreshError("Refresh token was rejected (invalid_grant)")
         raise FluviusAuthError(f"Token endpoint error during refresh ({status})")
@@ -264,6 +264,8 @@ class AsyncFluviusHttpAuthenticator:
     def _build_tenant_base(current_url: str, tenant_path: str) -> str:
         parsed = urlparse(current_url)
         origin = f"{parsed.scheme}://{parsed.netloc}"
+        if tenant_path.startswith("//"):
+            raise FluviusAuthError("Unexpected protocol-relative tenant endpoint")
         if tenant_path.startswith("http"):
             base = tenant_path.rstrip("/")
         else:
@@ -358,14 +360,20 @@ class AsyncFluviusHttpAuthenticator:
                 raise FluviusAuthError("Redirect response missing Location header")
             absolute = urljoin(next_url, location)
             parsed = urlparse(absolute)
-            query = parse_qs(parsed.query)
+            query = parse_qs(parsed.query, keep_blank_values=True)
             if "code" in query:
                 _require_https_host(absolute, PORTAL_HOST)
                 if (parsed.scheme, parsed.netloc, parsed.path) != (
-                    expected.scheme, expected.netloc, expected.path
+                    expected.scheme,
+                    expected.netloc,
+                    expected.path,
                 ):
                     raise FluviusAuthError("Unexpected OAuth callback destination")
-                if query.get("state") != [expected_state] or len(query["code"]) != 1:
+                if (
+                    query.get("state") != [expected_state]
+                    or len(query["code"]) != 1
+                    or not query["code"][0]
+                ):
                     raise FluviusAuthError("Invalid OAuth state or authorization code")
                 return query["code"][0], redirect_uri
             next_url = absolute
@@ -390,7 +398,9 @@ class AsyncFluviusHttpAuthenticator:
             "code_verifier": code_verifier,
         }
         async with self.session.post(
-            _require_https_host(token_url, AUTH_HOST), data=data, timeout=TIMEOUT,
+            _require_https_host(token_url, AUTH_HOST),
+            data=data,
+            timeout=TIMEOUT,
             allow_redirects=False,
         ) as resp:
             if resp.status != 200:
@@ -422,8 +432,8 @@ def _extract_json_variable(name: str, html: str) -> dict[str, Any]:
         raise FluviusAuthError(f"Unable to locate `{name}` payload inside the B2C HTML page.")
     try:
         return json.loads(match.group(1))
-    except json.JSONDecodeError as exc:
-        raise FluviusAuthError(f"Failed to parse `{name}` JSON payload: {exc}") from exc
+    except json.JSONDecodeError:
+        raise FluviusAuthError(f"Failed to parse `{name}` JSON payload") from None
 
 
 def _normalise_scopes(metadata: dict[str, Any]) -> str:
@@ -472,7 +482,11 @@ async def async_get_bearer_token(
     verbose: bool = False,
 ) -> tuple[str, dict[str, Any]]:
     authenticator = AsyncFluviusHttpAuthenticator(session, verbose=verbose)
-    token_response = await authenticator.authenticate(email, password, remember_me=remember_me)
+    try:
+        token_response = await authenticator.authenticate(email, password, remember_me=remember_me)
+    except (aiohttp.ClientError, TimeoutError, ValueError):
+        # HTTP exceptions may embed query strings, cookies or response bodies.
+        raise FluviusAuthError("Fluvius authentication request failed") from None
     access_token = token_response.get("access_token")
     if not access_token:
         raise FluviusAuthError("Token response does not contain an access_token")
@@ -486,7 +500,10 @@ async def async_refresh_bearer_token(
     verbose: bool = False,
 ) -> tuple[str, dict[str, Any]]:
     authenticator = AsyncFluviusHttpAuthenticator(session, verbose=verbose)
-    token_response = await authenticator.refresh(refresh_token)
+    try:
+        token_response = await authenticator.refresh(refresh_token)
+    except (aiohttp.ClientError, TimeoutError, ValueError):
+        raise FluviusAuthError("Fluvius token refresh request failed") from None
     access_token = token_response.get("access_token")
     if not access_token:
         raise FluviusAuthError("Refresh response does not contain an access_token")
