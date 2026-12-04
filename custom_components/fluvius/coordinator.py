@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import time
 from dataclasses import dataclass, field
 
 from homeassistant.core import HomeAssistant
@@ -56,6 +57,7 @@ class FluviusEnergyDataUpdateCoordinator(DataUpdateCoordinator[FluviusCoordinato
         self._statistics = statistics
         self._sharing_statistics = sharing_statistics
         self._energy_sharing = energy_sharing
+        self._last_full_detail_refresh: float | None = None
 
     async def _async_update_data(self) -> FluviusCoordinatorData:
         summaries, peaks, intervals = [], [], []
@@ -69,7 +71,20 @@ class FluviusEnergyDataUpdateCoordinator(DataUpdateCoordinator[FluviusCoordinato
 
         if self._client.detailed_history:
             try:
-                intervals = await self._client.fetch_quarter_hourly_consumption()
+                now = time.monotonic()
+                full = (
+                    self._last_full_detail_refresh is None
+                    or now - self._last_full_detail_refresh >= 86400
+                )
+                if full:
+                    intervals = await self._client.fetch_quarter_hourly_consumption()
+                    self._last_full_detail_refresh = now
+                else:
+                    # Recent days may publish late; older corrections still get
+                    # a complete sweep once a day and after every restart.
+                    intervals = await self._client.fetch_quarter_hourly_consumption(
+                        days_back=min(3, self._client.days_back)
+                    )
             except FluviusAuthenticationError as err:
                 raise ConfigEntryAuthFailed(str(err)) from err
             except FluviusApiError as err:

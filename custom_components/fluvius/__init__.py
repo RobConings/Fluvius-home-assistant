@@ -36,6 +36,7 @@ from .http import async_create_fluvius_session
 from .models import FluviusRuntimeData
 from .statistics import FluviusSharingStatistics, FluviusStatistics, meter_key, statistic_prefix
 from .store import FluviusEnergyStore, FluviusTokenStore
+from .websocket import async_register_history_api
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
@@ -55,6 +56,7 @@ def _build_options(entry: ConfigEntry) -> dict:
 async def async_setup(hass: HomeAssistant, _: dict) -> bool:
     """Set up the integration via YAML (not supported)."""
     hass.data.setdefault(DOMAIN, {})
+    async_register_history_api(hass)
     return True
 
 
@@ -121,7 +123,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     except Exception as err:  # pragma: no cover - defensive
         raise ConfigEntryNotReady(str(err)) from err
 
-    entry.runtime_data = FluviusRuntimeData(client=client, coordinator=coordinator, store=store)
+    entry.runtime_data = FluviusRuntimeData(
+        client=client, coordinator=coordinator, store=store, statistics=statistics
+    )
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     entry.async_on_unload(entry.add_update_listener(async_reload_entry))
@@ -132,6 +136,11 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Tear down a config entry."""
 
     return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+
+
+async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """Delete authentication tokens while preserving historical measurements."""
+    await FluviusTokenStore(hass, entry.entry_id).async_remove()
 
 
 async def async_reload_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:

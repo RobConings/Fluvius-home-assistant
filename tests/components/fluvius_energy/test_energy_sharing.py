@@ -42,7 +42,10 @@ class FakeSession:
         self.chart_payloads: dict[int, object] = {}
         self.calls: list[dict] = []
 
-    def request(self, method, url, *, json=None, headers=None, timeout=None):
+    def request(
+        self, method, url, *, json=None, headers=None, timeout=None, allow_redirects=True
+    ):
+        assert allow_redirects is False
         self.calls.append({"method": method, "url": url, "json": json, "headers": headers})
         if url == f"{ENERGIEDELEN_API_BASE}/energy-exchanges":
             return DummyResponse(self.overview_status, self.overview_payload)

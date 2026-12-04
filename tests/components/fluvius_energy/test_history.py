@@ -408,3 +408,44 @@ def test_cutoff_lookback_uses_local_dst_offsets():
     start = datetime.fromisoformat(dst_day["historyFrom"])
     end = datetime.fromisoformat(dst_day["historyUntil"]) + timedelta(milliseconds=1)
     assert end - start == timedelta(hours=23)
+
+
+async def test_history_append_only_writes_new_recorder_rows(hass):
+    start = datetime(2026, 4, 1, tzinfo=UTC)
+    obj = history(hass)
+    with patch("custom_components.fluvius.statistics.async_add_external_statistics") as add:
+        await obj.async_update([], intervals(start, 4))
+        add.reset_mock()
+        await obj.async_update([], intervals(start + timedelta(hours=1), 4))
+        rows = add.call_args_list[0].args[2]
+        assert [row["start"] for row in rows] == [start + timedelta(hours=1)]
+        assert rows[0]["sum"] == 8
+
+
+async def test_unknown_hours_are_not_filled_and_raw_history_has_gaps(hass):
+    start = datetime(2026, 4, 1, tzinfo=UTC)
+    later = start + timedelta(days=2)
+    obj = history(hass)
+    with patch("custom_components.fluvius.statistics.async_add_external_statistics") as add:
+        await obj.async_update([], intervals(start, 4) + intervals(later, 4))
+    rows = add.call_args_list[0].args[2]
+    assert len(rows) == 4  # two actual hours and two recorder baselines
+    raw = obj.get_history(start, later + timedelta(hours=1))
+    assert len(raw) == 8
+    assert raw[4]["start"] == later.isoformat()
+    assert raw[0]["metrics"]["consumption_total"] == 1
+    assert obj.get_history(start + timedelta(hours=1), later) == []
+    with pytest.raises(ValueError):
+        obj.get_history(start, start + timedelta(days=32))
+
+
+async def test_extended_daily_history_uses_bounded_requests():
+    obj = client(**{CONF_DAYS_BACK: 90})
+    obj._request_history = AsyncMock(return_value=[])
+    await obj._fetch_raw_consumption("token")
+    assert obj._request_history.await_count == 3
+    for call in obj._request_history.call_args_list:
+        params = call.args[1]
+        start = datetime.fromisoformat(params["historyFrom"])
+        end = datetime.fromisoformat(params["historyUntil"])
+        assert end - start <= timedelta(days=31, hours=1)

@@ -50,12 +50,14 @@ from .const import (
     GAS_UNIT_CUBIC_METERS,
     GAS_UNIT_KWH,
     HOURLY_GRANULARITY,
+    MAX_LOOKBACK_DAYS,
     METER_TYPE_ELECTRICITY,
     METER_TYPE_GAS,
     QUARTER_HOURLY_GRANULARITY,
 )
 from .http import async_create_fluvius_session
 from .statistics import meter_key
+from .store import FluviusTokenStore
 
 DATA_SCHEMA = vol.Schema(
     {
@@ -133,7 +135,6 @@ class FluviusConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         if reauth_entry:
             defaults = {
                 CONF_EMAIL: reauth_entry.data[CONF_EMAIL],
-                CONF_PASSWORD: reauth_entry.data[CONF_PASSWORD],
                 CONF_EAN: reauth_entry.data[CONF_EAN],
                 CONF_METER_SERIAL: reauth_entry.data[CONF_METER_SERIAL],
                 CONF_METER_TYPE: reauth_entry.data.get(CONF_METER_TYPE, DEFAULT_METER_TYPE),
@@ -165,6 +166,7 @@ class FluviusConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 errors["base"] = "unknown"
             else:
                 if reauth_entry:
+                    await FluviusTokenStore(self.hass, reauth_entry.entry_id).async_remove()
                     self.hass.config_entries.async_update_entry(
                         reauth_entry,
                         data=data,
@@ -202,6 +204,7 @@ class FluviusConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         suggested = {**defaults}
         if user_input:
             suggested.update(user_input)
+        suggested.pop(CONF_PASSWORD, None)
         schema = self.add_suggested_values_to_schema(DATA_SCHEMA, suggested)
 
         return self.async_show_form(step_id=step_id, data_schema=schema, errors=errors)
@@ -297,7 +300,7 @@ class FluviusOptionsFlowHandler(config_entries.OptionsFlow):
                 CONF_DAYS_BACK,
                 default=self._entry.options.get(CONF_DAYS_BACK, DEFAULT_DAYS_BACK),
             ): NumberSelector(
-                NumberSelectorConfig(min=1, max=31, mode="box"),
+                NumberSelectorConfig(min=1, max=MAX_LOOKBACK_DAYS, mode="box"),
             ),
             vol.Required(
                 CONF_GRANULARITY,
