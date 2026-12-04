@@ -21,5 +21,7 @@ def async_create_fluvius_session(hass: HomeAssistant) -> aiohttp.ClientSession:
     return aiohttp_client.async_create_clientsession(
         hass,
         headers=_DEFAULT_HEADERS,
-        cookie_jar=aiohttp.CookieJar(),
+        # Fluvius B2C expects unquoted cookie values during SelfAsserted.
+        # Keep the default IP-address cookie restriction enabled.
+        cookie_jar=aiohttp.CookieJar(unsafe=False, quote_cookie=False),
     )

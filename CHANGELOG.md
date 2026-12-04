@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.4.2 (fork)
+
+- Restore Fluvius B2C login compatibility by disabling cookie quoting while keeping IP-address cookies disallowed. Live A/B authentication testing confirmed that the unquoted configuration successfully completes the token exchange with the hardened OAuth flow.
+
 ## 1.4.0
 
 Requires Home Assistant 2026.5 or newer. No reconfiguration is needed. Existing entries keep their devices, entities, statistic IDs and stored history.
