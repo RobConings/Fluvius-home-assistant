@@ -50,6 +50,7 @@ from .const import (
     GAS_UNIT_CUBIC_METERS,
     GAS_UNIT_KWH,
     HOURLY_GRANULARITY,
+    MAX_LOOKBACK_DAYS,
     METER_TYPE_ELECTRICITY,
     METER_TYPE_GAS,
     QUARTER_HOURLY_GRANULARITY,
@@ -299,7 +300,7 @@ class FluviusOptionsFlowHandler(config_entries.OptionsFlow):
                 CONF_DAYS_BACK,
                 default=self._entry.options.get(CONF_DAYS_BACK, DEFAULT_DAYS_BACK),
             ): NumberSelector(
-                NumberSelectorConfig(min=1, max=31, mode="box"),
+                NumberSelectorConfig(min=1, max=MAX_LOOKBACK_DAYS, mode="box"),
             ),
             vol.Required(
                 CONF_GRANULARITY,

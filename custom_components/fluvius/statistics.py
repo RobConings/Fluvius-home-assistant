@@ -68,9 +68,12 @@ class FluviusStatistics:
         self._is_gas = prefix.split("_until_")[0].rsplit("_", 2)[-2:-1] == [METER_TYPE_GAS]
         self._data: dict = {"days": {}, "intervals": {}}
         self._needs_import = True
+        self._published_hours: dict[datetime, dict[str, float]] | None = None
 
     async def async_load(self) -> None:
         self._data = await self._store.async_load() or {"days": {}, "intervals": {}}
+        self._needs_import = True
+        self._published_hours = None
 
     async def async_update(
         self,
@@ -133,20 +136,35 @@ class FluviusStatistics:
         hours = self._hours()
         if not hours:
             return
-        # An explicit baseline prevents the first hour being lost in delta charts.
-        first_hour, last_hour = min(hours), max(hours)
-        baseline = first_hour - timedelta(hours=1)
+        # A baseline at each segment boundary prevents the first known hour
+        # being lost in delta charts. Do not invent a row for every unknown hour.
+        zero = dict.fromkeys(METRICS, 0.0)
+        rows = {}
+        previous = None
+        for start, values in hours.items():
+            if previous is None or start - previous > timedelta(hours=1):
+                rows[start - timedelta(hours=1)] = zero
+            rows[start] = values
+            previous = start
+
+        published = self._published_hours
+        if published is None:
+            first_changed = min(rows)
+        else:
+            changed = [start for start, values in rows.items() if published.get(start) != values]
+            if not changed:
+                return
+            first_changed = min(changed)
+
         for metric in METRICS:
             if self._is_gas and metric.startswith("injection"):
                 continue
             total = 0.0
-            statistics: list[StatisticData] = [{"start": baseline, "sum": 0.0, "state": 0.0}]
-            start = first_hour
-            while start <= last_hour:
-                values = hours.get(start, dict.fromkeys(METRICS, 0.0))
+            statistics: list[StatisticData] = []
+            for start, values in rows.items():
                 total = round(total + values[metric], 6)
-                statistics.append({"start": start, "sum": total, "state": total})
-                start += timedelta(hours=1)
+                if start >= first_changed:
+                    statistics.append({"start": start, "sum": total, "state": total})
             async_add_external_statistics(
                 self.hass,
                 {
@@ -160,10 +178,32 @@ class FluviusStatistics:
                 },
                 statistics,
             )
+        self._published_hours = rows
+
+    def get_history(
+        self, start: datetime, end: datetime, kind: str = "intervals"
+    ) -> list[dict]:
+        """Return source ledger rows, not synthetic hourly recorder statistics."""
+        if start.tzinfo is None or end.tzinfo is None:
+            raise ValueError("History boundaries must include a timezone")
+        start, end = start.astimezone(UTC), end.astimezone(UTC)
+        if not timedelta(0) < end - start <= timedelta(days=31):
+            raise ValueError("History range must be positive and at most 31 days")
+        if kind not in ("days", "intervals"):
+            raise ValueError("Invalid history kind")
+        rows = self._data[kind]
+        keys = sorted(rows)
+        selected = keys[bisect_left(keys, start.isoformat()) : bisect_left(keys, end.isoformat())]
+        return [
+            {"start": key, "end": rows[key]["end"], "metrics": dict(rows[key]["metrics"])}
+            for key in selected
+        ]
 
     def get_totals(self) -> dict[str, float]:
         """Include detailed-only meters in the cumulative display sensors."""
-        hours = self._hours()
+        hours = self._published_hours
+        if hours is None:
+            hours = self._hours()
         totals = {
             metric: round(sum(row[metric] for row in hours.values()), 6) for metric in METRICS
         }

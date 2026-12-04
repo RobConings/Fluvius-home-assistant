@@ -36,6 +36,7 @@ from .const import (
     GAS_MIN_LOOKBACK_DAYS,
     GAS_UNIT_CUBIC_METERS,
     HOURLY_GRANULARITY,
+    MAX_LOOKBACK_DAYS,
     METER_TYPE_GAS,
     QUARTER_HOURLY_GRANULARITY,
 )
@@ -212,7 +213,11 @@ class FluviusApiClient:
         Electricity provides quarters (1); gas provides hours (2). The legacy
         method name is retained for callers. Each request covers one local day.
         """
-        count = self.days_back if days_back is None else max(1, int(days_back))
+        count = (
+            self.days_back
+            if days_back is None
+            else min(MAX_LOOKBACK_DAYS, max(1, int(days_back)))
+        )
         token = await self._async_get_access_token()
         measurements = {}
         for offset in range(count, 0, -1):
@@ -410,13 +415,28 @@ class FluviusApiClient:
 
     async def _fetch_raw_consumption(self, access_token: str) -> list[dict[str, Any]]:
         # Daily summaries must stay daily even when detailed history is enabled.
-        return await self._request_history(
-            access_token,
-            {
-                **self._build_history_range(),
-                "granularity": DEFAULT_GRANULARITY,
-            },
+        end = self.history_end
+        start = (end - timedelta(days=self.days_back)).replace(
+            hour=0, minute=0, second=0, microsecond=0
         )
+        payload = []
+        # Keep each query within the previous supported 31-day window.
+        while start < end:
+            until = min(start + timedelta(days=31), end)
+            payload.extend(
+                await self._request_history(
+                    access_token,
+                    {
+                        "historyFrom": start.isoformat(timespec="milliseconds"),
+                        "historyUntil": (until - timedelta(milliseconds=1)).isoformat(
+                            timespec="milliseconds"
+                        ),
+                        "granularity": DEFAULT_GRANULARITY,
+                    },
+                )
+            )
+            start = until
+        return payload
 
     async def _request_history(
         self, access_token: str, params: dict, *, spikes: bool = False
@@ -573,7 +593,9 @@ class FluviusApiClient:
 
     @property
     def days_back(self) -> int:
-        days = max(1, int(self._options.get(CONF_DAYS_BACK, DEFAULT_DAYS_BACK)))
+        days = min(
+            MAX_LOOKBACK_DAYS, max(1, int(self._options.get(CONF_DAYS_BACK, DEFAULT_DAYS_BACK)))
+        )
         return max(days, GAS_MIN_LOOKBACK_DAYS) if self._meter_type == METER_TYPE_GAS else days
 
     @property

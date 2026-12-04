@@ -190,10 +190,11 @@ def test_gas_requests_force_daily_granularity(monkeypatch):
                 }
             ]
 
-    def fake_get(_url, *, params, headers, timeout):  # type: ignore[no-untyped-def]
+    def fake_get(_url, *, params, headers, timeout, allow_redirects):  # type: ignore[no-untyped-def]
         captured["granularity"] = params["granularity"]
         assert "Authorization" in headers
         assert timeout == 30
+        assert allow_redirects is False
         return DummyResponse()
 
     monkeypatch.setattr(client._session, "get", fake_get)

@@ -6,6 +6,7 @@ from dataclasses import dataclass
 
 from .api import FluviusApiClient
 from .coordinator import FluviusEnergyDataUpdateCoordinator
+from .statistics import FluviusStatistics
 from .store import FluviusEnergyStore
 
 
@@ -16,3 +17,4 @@ class FluviusRuntimeData:
     client: FluviusApiClient
     coordinator: FluviusEnergyDataUpdateCoordinator
     store: FluviusEnergyStore
+    statistics: FluviusStatistics | None = None

@@ -65,3 +65,49 @@ ruff format --check custom_components/fluvius tests
 ```
 
 Tests cover config flows, gas units, delayed history, corrections, repeated imports, cutoffs, DST, and actual SQLite Recorder imports. No credentials are needed for the test suite.
+
+
+### Fork: security and history API
+
+This fork accepts OAuth authentication only over HTTPS to `login.fluvius.be`
+and callbacks to the configured HTTPS `mijn.fluvius.be` URL. Redirects are
+checked before requests; unexpected API redirects fail closed. Credentials
+remain in Home Assistant's local config entry to support automatic login if
+refresh is rejected; tokens are stored with Home Assistant's private Store.
+Neither mechanism encrypts secrets at rest. Restrict access to the config
+directory and backups. Never share raw storage files or authentication logs.
+
+Detailed history performs a complete configured-window scan at startup and
+once per day, with the most recent three days checked hourly in between.
+The lookback can be set up to 90 days; daily API requests are split into
+at most 31-day windows. Historical data outside the configured lookback is
+not automatically retrieved. New recorder imports write only the affected
+cumulative suffix, with baseline rows at boundaries of known data. Daily
+fallback statistics still allocate daily totals to the first hour, and
+existing synthetic recorder rows from older versions are not deleted.
+
+For consumers such as WickedHome, connect to Home Assistant's
+authenticated WebSocket API as an administrator and send:
+
+```json
+{
+  "id": 1,
+  "type": "fluvius/history",
+  "entry_id": "<Fluvius config entry ID>",
+  "start": "2026-11-01T00:00:00+00:00",
+  "end": "2026-12-01T00:00:00+00:00",
+  "kind": "intervals"
+}
+```
+
+The result contains `entry_id`, `kind`, `unit` and `records`. Each
+record contains the original UTC `start`, `end` and normalized
+`metrics` (consumption/injection high, low and total). Use `kind: "days"`
+for daily source summaries. The start boundary is inclusive and end is
+exclusive; requests are limited to 31 days and must include timezone
+offsets. Missing intervals are omitted, not synthesized. The endpoint
+reads locally stored data only, does not initiate network requests, and
+does not return credentials or meter identifiers. Clients should upsert
+on entry ID, kind and interval start and re-read overlapping windows to
+handle corrections. Do not sum daily and detailed records for the same
+period.
