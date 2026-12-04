@@ -8,8 +8,6 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 
 from .const import (
-    CONF_EAN,
-    CONF_METER_SERIAL,
     CONF_METER_TYPE,
     DEFAULT_METER_TYPE,
 )
@@ -29,8 +27,8 @@ async def async_get_config_entry_diagnostics(
 
     diagnostics: dict[str, Any] = {
         "config": {
-            "ean": entry.data[CONF_EAN],
-            "meter_serial": entry.data[CONF_METER_SERIAL],
+            "ean": "**REDACTED**",
+            "meter_serial": "**REDACTED**",
             "meter_type": entry.data.get(CONF_METER_TYPE, DEFAULT_METER_TYPE),
         },
         "lifetime_totals": coordinator.data.lifetime_totals if coordinator.data else {},

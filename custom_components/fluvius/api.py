@@ -441,7 +441,10 @@ class FluviusApiClient:
                         "Accept": "application/json",
                     },
                     timeout=30,
+                    allow_redirects=False,
                 ) as response:
+                    if 300 <= response.status < 400:
+                        raise FluviusApiError("Unexpected Fluvius API redirect")
                     if response.status == 401:
                         self._access_token = None
                         if attempt:
@@ -485,7 +488,10 @@ class FluviusApiClient:
                         "Accept": "application/json",
                     },
                     timeout=30,
+                    allow_redirects=False,
                 ) as response:
+                    if 300 <= response.status < 400:
+                        raise FluviusApiError("Unexpected Fluvius API redirect")
                     if response.status == 401:
                         self._access_token = None
                         if attempt:

@@ -20,13 +20,17 @@ class FluviusTokenStore:
 
     def __init__(self, hass: HomeAssistant, entry_id: str) -> None:
         key = TOKEN_STORAGE_KEY_TEMPLATE.format(entry_id=entry_id)
-        self._store = Store(hass, TOKEN_STORAGE_VERSION, key)
+        self._store = Store(hass, TOKEN_STORAGE_VERSION, key, private=True)
 
     async def async_load(self) -> dict | None:
         return await self._store.async_load()
 
     async def async_save(self, data: dict) -> None:
         await self._store.async_save(data)
+
+    async def async_remove(self) -> None:
+        """Remove cached credentials when the entry is removed or reauthenticated."""
+        await self._store.async_remove()
 
 
 class FluviusEnergyStore:
